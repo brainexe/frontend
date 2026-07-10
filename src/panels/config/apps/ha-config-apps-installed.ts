@@ -2,21 +2,23 @@ import {
   mdiAlertDecagramOutline,
   mdiArrowUpBoldCircle,
   mdiArrowUpBoldCircleOutline,
+  mdiFilterVariant,
   mdiFlask,
   mdiPuzzle,
   mdiRefresh,
   mdiStorePlus,
 } from "@mdi/js";
 import type { CSSResultGroup, TemplateResult } from "lit";
-import { css, html, LitElement } from "lit";
+import { css, html, LitElement, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators";
 import memoizeOne from "memoize-one";
 import { navigate } from "../../../common/navigate";
 import { caseInsensitiveStringCompare } from "../../../common/string/compare";
-import "../../../components/chips/ha-chip-set";
-import "../../../components/chips/ha-filter-chip";
 import "../../../components/ha-button";
 import "../../../components/ha-card";
+import "../../../components/ha-dropdown";
+import type { HaDropdownSelectEvent } from "../../../components/ha-dropdown";
+import "../../../components/ha-dropdown-item";
 import "../../../components/ha-icon-button";
 import "../../../components/ha-svg-icon";
 import "../../../components/input/ha-input-search";
@@ -111,19 +113,52 @@ export class HaConfigAppsInstalled extends LitElement {
             @input=${this._handleSearchChange}
           >
           </ha-input-search>
-          <ha-chip-set class="filters">
-            ${APP_FILTERS.map(
-              (filter) => html`
-                <ha-filter-chip
-                  no-leading-icon
-                  .filter=${filter}
-                  .selected=${this._activeFilters.includes(filter)}
-                  .label=${this._getFilterLabel(filter)}
-                  @click=${this._toggleFilter}
-                ></ha-filter-chip>
-              `
-            )}
-          </ha-chip-set>
+          <div class="filters">
+            ${
+              this._activeFilters.length
+                ? html`<div class="active-filters">
+                    ${this.hass.localize(
+                      "ui.panel.config.apps.installed.active_filters",
+                      { number: this._activeFilters.length }
+                    )}
+                    <ha-button
+                      appearance="plain"
+                      size="s"
+                      @click=${this._clearFilters}
+                    >
+                      ${this.hass.localize("ui.common.clear")}
+                    </ha-button>
+                  </div>`
+                : nothing
+            }
+            <div class="menu-badge-container">
+              ${
+                this._activeFilters.length
+                  ? html`<span class="badge"
+                      >${this._activeFilters.length}</span
+                    >`
+                  : nothing
+              }
+              <ha-dropdown multi @wa-select=${this._handleFilterSelect}>
+                <ha-icon-button
+                  slot="trigger"
+                  .label=${this.hass.localize("ui.common.menu")}
+                  .path=${mdiFilterVariant}
+                ></ha-icon-button>
+                ${APP_FILTERS.map(
+                  (filter) => html`
+                    <ha-dropdown-item
+                      type="checkbox"
+                      .checked=${this._activeFilters.includes(filter)}
+                      .value=${filter}
+                    >
+                      ${this._getFilterLabel(filter)}
+                    </ha-dropdown-item>
+                  `
+                )}
+              </ha-dropdown>
+            </div>
+          </div>
         </div>
         <div class="content">
           ${
@@ -251,11 +286,15 @@ export class HaConfigAppsInstalled extends LitElement {
         : this.hass.localize("ui.panel.config.apps.state.update_available");
   }
 
-  private _toggleFilter(ev: Event) {
-    const filter = (ev.currentTarget as any).filter as AppFilter;
+  private _handleFilterSelect(ev: HaDropdownSelectEvent<AppFilter>) {
+    const filter = ev.detail.item.value;
     this._activeFilters = this._activeFilters.includes(filter)
       ? this._activeFilters.filter((active) => active !== filter)
       : [...this._activeFilters, filter];
+  }
+
+  private _clearFilters() {
+    this._activeFilters = [];
   }
 
   private _handleSearchChange(ev: InputEvent) {
@@ -338,36 +377,83 @@ export class HaConfigAppsInstalled extends LitElement {
 
       .search {
         display: flex;
-        flex-wrap: wrap;
         align-items: center;
         gap: var(--ha-space-2);
         width: 100%;
-        min-height: 56px;
+        height: 56px;
         position: sticky;
         top: 0;
         z-index: 2;
         background-color: var(--primary-background-color);
-        padding: var(--ha-space-2) var(--ha-space-4);
+        padding: 0 var(--ha-space-4);
         box-sizing: border-box;
         border-bottom: 1px solid var(--divider-color);
       }
 
       ha-input-search {
         flex: 1;
-        min-width: min(240px, 100%);
+        min-width: 0;
       }
 
       .filters {
         display: flex;
-        flex-wrap: nowrap;
-        gap: var(--ha-space-2);
-        min-width: 0;
-        overflow-x: auto;
-        overflow-y: hidden;
+        align-items: center;
+        color: var(--primary-text-color);
       }
 
-      .filters ha-filter-chip {
-        flex-shrink: 0;
+      .active-filters {
+        color: var(--primary-text-color);
+        display: flex;
+        align-items: center;
+        padding: 2px 2px 2px 8px;
+        line-height: 1;
+        padding-inline-start: 8px;
+        padding-inline-end: 2px;
+        font-size: var(--ha-font-size-m);
+        width: max-content;
+        cursor: initial;
+        direction: var(--direction);
+        height: 32px;
+        background-color: var(--ha-color-fill-primary-normal-resting);
+        border-radius: var(--ha-border-radius-sm);
+      }
+
+      .active-filters ha-button {
+        margin-left: 8px;
+        margin-inline-start: 8px;
+        margin-inline-end: initial;
+        direction: var(--direction);
+      }
+
+      .menu-badge-container {
+        position: relative;
+      }
+
+      .badge {
+        min-width: 20px;
+        min-height: 20px;
+        border-radius: var(--ha-border-radius-circle);
+        font-weight: var(--ha-font-weight-normal);
+        background-color: var(--primary-color);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--text-primary-color);
+        position: absolute;
+        right: 0px;
+        top: 4px;
+        font-size: var(--ha-font-size-s);
+      }
+
+      ha-dropdown {
+        margin-left: 8px;
+        margin-inline-start: 8px;
+        margin-inline-end: initial;
+        direction: var(--direction);
+      }
+
+      ha-dropdown ha-icon-button {
+        color: var(--primary-text-color);
       }
 
       .content {
