@@ -13,6 +13,8 @@ import { customElement, property, state } from "lit/decorators";
 import memoizeOne from "memoize-one";
 import { navigate } from "../../../common/navigate";
 import { caseInsensitiveStringCompare } from "../../../common/string/compare";
+import "../../../components/chips/ha-chip-set";
+import "../../../components/chips/ha-filter-chip";
 import "../../../components/ha-button";
 import "../../../components/ha-card";
 import "../../../components/ha-icon-button";
@@ -37,6 +39,10 @@ import "./components/supervisor-apps-card-content";
 import type { AppTag } from "./components/supervisor-apps-card-content";
 import { supervisorAppsStyle } from "./resources/supervisor-apps-style";
 
+type AppFilter = "running" | "stopped" | "update_available";
+
+const APP_FILTERS: AppFilter[] = ["running", "stopped", "update_available"];
+
 @customElement("ha-config-apps-installed")
 export class HaConfigAppsInstalled extends LitElement {
   @property({ attribute: false }) public hass!: HomeAssistant;
@@ -48,6 +54,8 @@ export class HaConfigAppsInstalled extends LitElement {
   @state() private _addonInfo?: HassioAddonsInfo;
 
   @state() private _filter?: string;
+
+  @state() private _activeFilters: AppFilter[] = [];
 
   @state() private _error?: string;
 
@@ -74,7 +82,11 @@ export class HaConfigAppsInstalled extends LitElement {
       `;
     }
 
-    const addons = this._getAddons(this._addonInfo.addons, this._filter);
+    const addons = this._getAddons(
+      this._addonInfo.addons,
+      this._filter,
+      this._activeFilters
+    );
 
     return html`
       <hass-subpage
@@ -99,6 +111,19 @@ export class HaConfigAppsInstalled extends LitElement {
             @input=${this._handleSearchChange}
           >
           </ha-input-search>
+          <ha-chip-set class="filters">
+            ${APP_FILTERS.map(
+              (filter) => html`
+                <ha-filter-chip
+                  no-leading-icon
+                  .filter=${filter}
+                  .selected=${this._activeFilters.includes(filter)}
+                  .label=${this._getFilterLabel(filter)}
+                  @click=${this._toggleFilter}
+                ></ha-filter-chip>
+              `
+            )}
+          </ha-chip-set>
         </div>
         <div class="content">
           ${
@@ -106,11 +131,19 @@ export class HaConfigAppsInstalled extends LitElement {
               ? html`
                   <ha-card outlined>
                     <div class="card-content">
-                      <button class="link" @click=${this._openStore}>
-                        ${this.hass.localize(
-                          "ui.panel.config.apps.installed.no_apps"
-                        )}
-                      </button>
+                      ${
+                        this._addonInfo.addons.length === 0
+                          ? html`
+                              <button class="link" @click=${this._openStore}>
+                                ${this.hass.localize(
+                                  "ui.panel.config.apps.installed.no_apps"
+                                )}
+                              </button>
+                            `
+                          : this.hass.localize(
+                              "ui.panel.config.apps.installed.no_results"
+                            )
+                      }
                     </div>
                   </ha-card>
                 `
@@ -173,15 +206,31 @@ export class HaConfigAppsInstalled extends LitElement {
   }
 
   private _getAddons = memoizeOne(
-    (addons: HassioAddonInfo[], filter?: string) => {
+    (
+      addons: HassioAddonInfo[],
+      filter?: string,
+      activeFilters: AppFilter[] = []
+    ) => {
       let filteredAddons = addons;
       if (filter) {
         const lowerCaseFilter = filter.toLowerCase();
-        filteredAddons = addons.filter(
+        filteredAddons = filteredAddons.filter(
           (addon) =>
             addon.name.toLowerCase().includes(lowerCaseFilter) ||
             addon.description.toLowerCase().includes(lowerCaseFilter) ||
             addon.slug.toLowerCase().includes(lowerCaseFilter)
+        );
+      }
+      const running = activeFilters.includes("running");
+      const stopped = activeFilters.includes("stopped");
+      if (running !== stopped) {
+        filteredAddons = filteredAddons.filter((addon) =>
+          running ? addon.state === "started" : addon.state !== "started"
+        );
+      }
+      if (activeFilters.includes("update_available")) {
+        filteredAddons = filteredAddons.filter(
+          (addon) => addon.update_available
         );
       }
       return filteredAddons.sort((a, b) =>
@@ -189,6 +238,25 @@ export class HaConfigAppsInstalled extends LitElement {
       );
     }
   );
+
+  private _getFilterLabel(filter: AppFilter): string {
+    return filter === "running"
+      ? this.hass.localize(
+          "ui.panel.config.apps.dashboard.capability.state.started"
+        )
+      : filter === "stopped"
+        ? this.hass.localize(
+            "ui.panel.config.apps.dashboard.capability.state.stopped"
+          )
+        : this.hass.localize("ui.panel.config.apps.state.update_available");
+  }
+
+  private _toggleFilter(ev: Event) {
+    const filter = (ev.currentTarget as any).filter as AppFilter;
+    this._activeFilters = this._activeFilters.includes(filter)
+      ? this._activeFilters.filter((active) => active !== filter)
+      : [...this._activeFilters, filter];
+  }
 
   private _handleSearchChange(ev: InputEvent) {
     this._filter = (ev.target as HTMLInputElement).value;
@@ -270,21 +338,36 @@ export class HaConfigAppsInstalled extends LitElement {
 
       .search {
         display: flex;
+        flex-wrap: wrap;
         align-items: center;
+        gap: var(--ha-space-2);
         width: 100%;
-        height: 56px;
+        min-height: 56px;
         position: sticky;
         top: 0;
         z-index: 2;
         background-color: var(--primary-background-color);
-        padding: 0 var(--ha-space-4);
+        padding: var(--ha-space-2) var(--ha-space-4);
         box-sizing: border-box;
         border-bottom: 1px solid var(--divider-color);
       }
 
       ha-input-search {
         flex: 1;
+        min-width: min(240px, 100%);
+      }
+
+      .filters {
+        display: flex;
+        flex-wrap: nowrap;
+        gap: var(--ha-space-2);
         min-width: 0;
+        overflow-x: auto;
+        overflow-y: hidden;
+      }
+
+      .filters ha-filter-chip {
+        flex-shrink: 0;
       }
 
       .content {
